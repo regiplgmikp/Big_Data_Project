@@ -1,0 +1,20 @@
+# Credenciales
+.env
+.vscode/
+*.pem
+*.ppk
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+
+# Datos generados
+generador/datos/
+datos/
+resultados/
+
+# Python
+__pycache__/
+*.pyc

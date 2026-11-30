@@ -1,0 +1,108 @@
+# -----------------------------------------------------------------------------
+# docker-compose.yml — Parte II: Kafka + Neo4j + consumer de Spark
+#
+#   docker compose up -d kafka neo4j kafka-init neo4j-init   # infraestructura
+#   python producer.py                                       # (otra terminal)
+#   docker compose up consumer                               # Spark Streaming
+#
+# Puertos en tu compu:
+#   9094 → Kafka (lo usa producer.py)
+#   7474 → Neo4j Browser  (http://localhost:7474)
+#   7687 → Neo4j Bolt
+#   4040 → Spark UI del consumer (http://localhost:4040)
+# -----------------------------------------------------------------------------
+
+services:
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: mibici-kafka
+    ports:
+      - "9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # INTERNA: para contenedores (consumer). EXTERNA: para tu compu (producer).
+      KAFKA_LISTENERS: INTERNA://:9092,CONTROLLER://:9093,EXTERNA://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNA://kafka:9092,EXTERNA://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNA:PLAINTEXT,EXTERNA:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNA
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # Crea el topic "viajes" con 3 particiones y termina.
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: >
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092
+      --create --if-not-exists --topic viajes --partitions 3 --replication-factor 1
+
+  neo4j:
+    image: neo4j:5.26
+    container_name: mibici-neo4j
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD}
+    volumes:
+      - neo4j-datos:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p '${NEO4J_PASSWORD}' 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+
+  # Crea las restricciones de unicidad del grafo y termina.
+  neo4j-init:
+    image: neo4j:5.26
+    depends_on:
+      neo4j:
+        condition: service_healthy
+    volumes:
+      - ./neo4j:/scripts:ro
+    entrypoint: ["cypher-shell", "-a", "bolt://neo4j:7687", "-u", "neo4j",
+                 "-p", "${NEO4J_PASSWORD}", "-f", "/scripts/constraints.cypher"]
+
+  consumer:
+    image: spark:3.5.8-java17-python3
+    container_name: mibici-consumer
+    user: root
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      neo4j-init:
+        condition: service_completed_successfully
+    env_file: .env
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      NEO4J_URL: bolt://neo4j:7687
+    ports:
+      - "4040:4040"
+    volumes:
+      - ./consumer.py:/app/consumer.py:ro
+      - ../data_generador/datos:/datos:ro     # catálogos de estaciones y usuarios
+      - ivy-cache:/root/.ivy2            # cache de los .jar descargados
+      - checkpoints:/checkpoints
+    command: >
+      /opt/spark/bin/spark-submit
+      --master local[*]
+      --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.8,org.neo4j:neo4j-connector-apache-spark_2.12:5.4.3_for_spark_3
+      /app/consumer.py
+
+volumes:
+  neo4j-datos:
+  ivy-cache:
+  checkpoints:
