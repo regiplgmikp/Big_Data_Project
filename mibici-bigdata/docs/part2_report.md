@@ -9,7 +9,7 @@
 
 **Repositorio:** https://github.com/shinny0wl/PDM_Lab_1.git
 
-**Pull Request (productor + consumidor):** _[enlace]_
+**Pull Request (productor + consumidor):** https://github.com/regiplgmikp/Big_Data_Project/pull/1
 
 ## 1. Introducción
 
