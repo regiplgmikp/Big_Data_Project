@@ -7,7 +7,7 @@
 - Paulina Flores Sánchez
 - Regina Plascencia Gómez
 
-**Repositorio:** https://github.com/shinny0wl/PDM_Lab_1.git
+**Repositorio:** https://github.com/regiplgmikp/Big_Data_Project.git
 
 **Pull Request (productor + consumidor):** https://github.com/regiplgmikp/Big_Data_Project/pull/1
 
